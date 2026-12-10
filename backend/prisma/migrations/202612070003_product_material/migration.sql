@@ -1,0 +1,2 @@
+ALTER TABLE `products`
+ADD COLUMN `material` VARCHAR(80) NOT NULL DEFAULT 'Mixed';

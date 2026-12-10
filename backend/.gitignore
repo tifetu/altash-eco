@@ -1,0 +1,8 @@
+#Dependences
+node_modules/
+#enveronment variables
+.env
+.env.example
+#Logs
+logs
+*.log
