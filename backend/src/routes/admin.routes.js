@@ -1,6 +1,9 @@
 import { Router } from "express";
 import { protectRoute, requireAdmin } from "../middlewares/auth.middleware.js";
-import { productMediaUpload, uploadProductMedia } from "../controllers/media.controller.js";
+import {
+  productMediaUpload,
+  uploadProductMedia,
+} from "../controllers/media.controller.js";
 import {
   createProduct,
   deleteProduct,

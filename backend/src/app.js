@@ -55,7 +55,10 @@ app.use(
 
 app.use(express.json());
 app.use(cookieParser());
-app.use("/uploads", express.static(path.resolve("uploads"), { maxAge: "7d", immutable: false }));
+app.use(
+  "/uploads",
+  express.static(path.resolve("uploads"), { maxAge: "7d", immutable: false }),
+);
 app.use("/api/v1", apiLimiter);
 app.use("/api/v1/users/login", authLimiter);
 app.use("/api/v1/users/forgot-password", passwordLimiter);
@@ -91,11 +94,18 @@ app.use((err, req, res, next) => {
   }
 
   if (err?.code === "LIMIT_FILE_SIZE") {
-    return res.status(400).json({ success: false, message: "Media file must be 100 MB or smaller" });
+    return res
+      .status(400)
+      .json({
+        success: false,
+        message: "Media file must be 100 MB or smaller",
+      });
   }
 
   if (err?.code === "LIMIT_UNEXPECTED_FILE") {
-    return res.status(400).json({ success: false, message: "Choose a valid image or video file" });
+    return res
+      .status(400)
+      .json({ success: false, message: "Choose a valid image or video file" });
   }
 
   const dbUnavailableCodes = [

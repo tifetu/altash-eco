@@ -29,7 +29,9 @@ export const productMediaUpload = multer({
 
 export const uploadProductMedia = (req, res) => {
   if (!req.file) {
-    return res.status(400).json({ success: false, message: "Choose an image or video file" });
+    return res
+      .status(400)
+      .json({ success: false, message: "Choose an image or video file" });
   }
 
   const type = req.file.mimetype.startsWith("video/") ? "video" : "image";
