@@ -1,6 +1,6 @@
 import type { OrderStatus } from "./types";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_URL = import.meta.env.VITE_API_URL;
 
 export class ApiError extends Error {
   status: number;
@@ -24,6 +24,16 @@ const request = async (path: string, options: RequestInit = {}) => {
 
 export const adminApi = {
   dashboard: () => request("/dashboard"),
+  categories: () => request("/categories?limit=100"),
+  createCategory: (payload: Record<string, unknown>) =>
+    request("/categories", { method: "POST", body: JSON.stringify(payload) }),
+  updateCategory: (id: number, payload: Record<string, unknown>) =>
+    request(`/categories/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteCategory: (id: number) =>
+    request(`/categories/${id}`, { method: "DELETE" }),
   products: () => request("/products"),
   createProduct: (payload: Record<string, unknown>) =>
     request("/products", { method: "POST", body: JSON.stringify(payload) }),

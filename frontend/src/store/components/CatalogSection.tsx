@@ -4,6 +4,9 @@ import type { SortOption } from "../useStore";
 
 type Props = {
   products: Product[];
+  loading: boolean;
+  error: string;
+  retry: () => void;
   pagination: PaginationInfo;
   setPage: (page: number) => void;
   category: string;
@@ -17,9 +20,10 @@ type Props = {
   setDealsOnly: (value: boolean) => void;
   addToCart: (product: Product) => void;
   openProduct: (product: Product) => void;
+  categories?: string[];
 };
 
-const categories = [
+const defaultCategories = [
   "All",
   "Furniture",
   "Lighting",
@@ -31,6 +35,9 @@ const categories = [
 
 export default function CatalogSection({
   products,
+  loading,
+  error,
+  retry,
   pagination,
   setPage,
   category,
@@ -44,6 +51,7 @@ export default function CatalogSection({
   setDealsOnly,
   addToCart,
   openProduct,
+  categories = defaultCategories,
 }: Props) {
   const reduceMotion = useReducedMotion();
   return (
@@ -113,7 +121,19 @@ export default function CatalogSection({
           </label>
         </aside>
         <div className="product-grid">
-          {products.length ? (
+          {loading ? (
+            <p className="empty-state" role="status">
+              Loading products…
+            </p>
+          ) : error ? (
+            <div className="catalog-error" role="alert">
+              <strong>We couldn’t load the catalog.</strong>
+              <p>{error}</p>
+              <button type="button" onClick={retry}>
+                Try again
+              </button>
+            </div>
+          ) : products.length ? (
             products.map((product) => {
               const outOfStock = product.stock <= 0;
               return (

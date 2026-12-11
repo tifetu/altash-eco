@@ -1,130 +1,123 @@
-import { prisma } from "../config/prisma.js";
+import { fn, col, Op } from "sequelize";
+import { sequelize, Product, ProductMedia, User, Order, OrderItem, Review } from "../config/database.js";
 
 export const adminRepository = {
   dashboard() {
     return Promise.all([
-      prisma.product.count(),
-      prisma.user.count({ where: { role: "customer" } }),
-      prisma.product.count({ where: { stock: { lte: 10 } } }),
-      prisma.product.aggregate({ _sum: { stock: true } }),
-      prisma.product.groupBy({
-        by: ["category"],
-        _count: { _all: true },
-        orderBy: { _count: { category: "desc" } },
-      }),
-      prisma.order.count(),
-      prisma.order.aggregate({
-        where: { status: { not: "cancelled" } },
-        _sum: { totalAmount: true },
-      }),
+      Product.count(),
+      User.count({ where: { role: "customer" } }),
+      Product.count({ where: { stock: { [Op.lte]: 10 } } }),
+      Product.sum("stock").then((value) => ({ _sum: { stock: value } })),
+      Product.findAll({
+        attributes: ["category", [fn("COUNT", col("id")), "count"]],
+        group: ["category"],
+        order: [[fn("COUNT", col("id")), "DESC"]],
+      }).then((rows) => rows.map((row) => {
+        const plain = row.get({ plain: true });
+        return { category: plain.category, _count: { _all: Number(plain.count) } };
+      })),
+      Order.count(),
+      Order.sum("totalAmount", { where: { status: { [Op.ne]: "cancelled" } } }).then((value) => ({ _sum: { totalAmount: value } })),
     ]);
   },
   products() {
-    return prisma.product.findMany({
-      include: { media: { orderBy: { sortOrder: "asc" } } },
-      orderBy: { updatedAt: "desc" },
-    });
+    return Product.findAll({
+      include: [{ model: ProductMedia, as: "media", attributes: ["id", "type", "url", "sortOrder"] }],
+      order: [["updatedAt", "DESC"]],
+    }).then((rows) => rows.map((row) => row.get({ plain: true })));
   },
   createProduct({ media = [], ...data }) {
-    return prisma.product.create({
-      data: {
-        ...data,
-        ...(media.length
-          ? {
-              media: {
-                create: media.map((item, idx) => ({
-                  type: item.type,
-                  url: item.url,
-                  sortOrder: idx,
-                })),
-              },
-            }
-          : {}),
-      },
-      include: { media: { orderBy: { sortOrder: "asc" } } },
+    return sequelize.transaction(async (transaction) => {
+      const product = await Product.create(data, { transaction });
+      if (media.length) {
+        await ProductMedia.bulkCreate(media.map((item, idx) => ({
+          productId: product.id,
+          type: item.type,
+          url: item.url,
+          sortOrder: idx,
+        })), { transaction });
+      }
+      const plain = await Product.findByPk(product.id, {
+        include: [{ model: ProductMedia, as: "media" }],
+        transaction,
+      });
+      return plain.get({ plain: true });
     });
   },
   updateProduct(id, { media, ...data }) {
-    return prisma.product.update({
-      where: { id },
-      data: {
-        ...data,
-        ...(media !== undefined
-          ? {
-              media: {
-                deleteMany: {},
-                create: media.map((item, idx) => ({
-                  type: item.type,
-                  url: item.url,
-                  sortOrder: idx,
-                })),
-              },
-            }
-          : {}),
-      },
-      include: { media: { orderBy: { sortOrder: "asc" } } },
+    return sequelize.transaction(async (transaction) => {
+      await Product.update(data, { where: { id }, transaction });
+      if (media !== undefined) {
+        await ProductMedia.destroy({ where: { productId: id }, transaction });
+        if (media.length) {
+          await ProductMedia.bulkCreate(media.map((item, idx) => ({
+            productId: id,
+            type: item.type,
+            url: item.url,
+            sortOrder: idx,
+          })), { transaction });
+        }
+      }
+      const product = await Product.findByPk(id, {
+        include: [{ model: ProductMedia, as: "media" }],
+        transaction,
+      });
+      return product?.get({ plain: true }) ?? null;
     });
   },
   deleteProduct(id) {
-    return prisma.product.delete({ where: { id } });
+    return Product.destroy({ where: { id } }).then((count) => count > 0);
   },
   orders() {
-    return prisma.order.findMany({
-      include: {
-        items: true,
-        user: {
-          select: { id: true, firstName: true, lastName: true, email: true },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    return Order.findAll({
+      include: [
+        { model: OrderItem, as: "items" },
+        { model: User, as: "user", attributes: ["id", "firstName", "lastName", "email"] },
+      ],
+      order: [["createdAt", "DESC"]],
+    }).then((rows) => rows.map((row) => row.get({ plain: true })));
   },
   updateOrderStatus(id, status) {
-    return prisma.$transaction(async (tx) => {
-      const existing = await tx.order.findUnique({
-        where: { id },
-        include: { items: true },
+    return sequelize.transaction(async (transaction) => {
+      const existing = await Order.findByPk(id, {
+        include: [{ model: OrderItem, as: "items" }],
+        transaction,
       });
       if (!existing) return { status: "not-found" };
-      if (existing.status === "cancelled" && status !== "cancelled")
+      const existingPlain = existing.get({ plain: true });
+      if (existingPlain.status === "cancelled" && status !== "cancelled")
         return { status: "reopened" };
-      if (status === "cancelled" && existing.status !== "cancelled") {
-        for (const item of existing.items)
-          await tx.product.update({
+      if (status === "cancelled" && existingPlain.status !== "cancelled") {
+        for (const item of existingPlain.items ?? []) {
+          await Product.increment("stock", {
+            by: item.quantity,
             where: { id: item.productId },
-            data: { stock: { increment: item.quantity } },
+            transaction,
           });
+        }
       }
-      const order = await tx.order.update({
-        where: { id },
-        data: { status },
-        include: {
-          items: true,
-          user: {
-            select: { id: true, firstName: true, lastName: true, email: true },
-          },
-        },
+      await Order.update({ status }, { where: { id }, transaction });
+      const order = await Order.findByPk(id, {
+        include: [
+          { model: OrderItem, as: "items" },
+          { model: User, as: "user", attributes: ["id", "firstName", "lastName", "email"] },
+        ],
+        transaction,
       });
-      return { status: "updated", order };
+      return { status: "updated", order: order.get({ plain: true }) };
     });
   },
   users() {
-    return prisma.user.findMany({
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        email: true,
-        phone: true,
-        role: true,
-        status: true,
-        createdAt: true,
-        _count: { select: { orders: true } },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    return User.findAll({
+      attributes: ["id", "firstName", "lastName", "email", "phone", "role", "status", "createdAt"],
+      include: [{ model: Order, as: "orders", attributes: ["id"] }],
+      order: [["createdAt", "DESC"]],
+    }).then((rows) => rows.map((row) => {
+      const plain = row.get({ plain: true });
+      return { ...plain, _count: { orders: plain.orders?.length ?? 0 }, orders: undefined };
+    }));
   },
   updateUser(id, data) {
-    return prisma.user.update({ where: { id }, data });
+    return User.update(data, { where: { id } }).then(async () => User.findByPk(id).then((row) => row?.get({ plain: true }) ?? null));
   },
 };

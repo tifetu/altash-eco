@@ -1,44 +1,38 @@
-import { prisma } from "../config/prisma.js";
+import { sequelize, Address } from "../config/database.js";
 
 export const addressRepository = {
   findByUser(userId) {
-    return prisma.address.findMany({
+    return Address.findAll({
       where: { userId },
-      orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
-    });
+      order: [["isDefault", "DESC"], ["updatedAt", "DESC"]],
+    }).then((rows) => rows.map((row) => row.get({ plain: true })));
   },
 
   findOwnedAddress(addressId, userId) {
-    return prisma.address.findFirst({ where: { id: addressId, userId } });
+    return Address.findOne({ where: { id: addressId, userId } }).then((row) => row?.get({ plain: true }) ?? null);
   },
 
   createForUser(userId, data) {
-    return prisma.$transaction(async (tx) => {
-      const existingCount = await tx.address.count({ where: { userId } });
+    return sequelize.transaction(async (transaction) => {
+      const existingCount = await Address.count({ where: { userId }, transaction });
       const shouldBeDefault = data.isDefault || existingCount === 0;
       if (shouldBeDefault)
-        await tx.address.updateMany({
-          where: { userId },
-          data: { isDefault: false },
-        });
-      return tx.address.create({
-        data: { ...data, isDefault: shouldBeDefault, userId },
-      });
+        await Address.update({ isDefault: false }, { where: { userId }, transaction });
+      const address = await Address.create({ ...data, isDefault: shouldBeDefault, userId }, { transaction });
+      return address.get({ plain: true });
     });
   },
 
   updateOwnedAddress(addressId, userId, data) {
-    return prisma.$transaction(async (tx) => {
+    return sequelize.transaction(async (transaction) => {
       if (data.isDefault)
-        await tx.address.updateMany({
-          where: { userId },
-          data: { isDefault: false },
-        });
-      return tx.address.update({ where: { id: addressId }, data });
+        await Address.update({ isDefault: false }, { where: { userId }, transaction });
+      await Address.update(data, { where: { id: addressId, userId }, transaction });
+      return Address.findOne({ where: { id: addressId, userId }, transaction }).then((row) => row?.get({ plain: true }) ?? null);
     });
   },
 
   deleteOwnedAddress(addressId) {
-    return prisma.address.delete({ where: { id: addressId } });
+    return Address.destroy({ where: { id: addressId } }).then((count) => count > 0);
   },
 };

@@ -1,7 +1,9 @@
-import { useState } from "react";
-import type { FormEvent } from "react";
-import { Plus, Trash2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { ChangeEvent, FormEvent } from "react";
+import { ImagePlus, Trash2, Video, X } from "lucide-react";
 import type { AdminProduct, ProductMediaItem } from "../types";
+import { uploadFile } from "../upload/uploadFile";
+import { adminApi } from "../api";
 
 type Props = {
   product: AdminProduct | null;
@@ -9,36 +11,84 @@ type Props = {
   save: (payload: Record<string, unknown>) => Promise<void>;
 };
 
+const IMAGE_TYPES = "image/jpeg,image/png,image/webp,image/gif,image/avif";
+const VIDEO_TYPES = "video/mp4,video/webm,video/quicktime";
+
 export default function ProductForm({ product, close, save }: Props) {
   const [submitting, setSubmitting] = useState(false);
+  const [uploading, setUploading] = useState(0);
   const [error, setError] = useState("");
   const [featured, setFeatured] = useState(Boolean(product?.featured));
+  const [imageUrl, setImageUrl] = useState(product?.imageUrl ?? "");
   const [media, setMedia] = useState<ProductMediaItem[]>(product?.media ?? []);
+  const [categories, setCategories] = useState<string[]>([
+    "Furniture",
+    "Lighting",
+    "Decor",
+    "Textiles",
+    "Dining",
+    "Workspace",
+  ]);
 
-  const addMediaRow = (type: "image" | "video") => {
-    setMedia((current) => [...current, { type, url: "" }]);
+  useEffect(() => {
+    let cancelled = false;
+    adminApi
+      .categories()
+      .then((data) => {
+        if (cancelled) return;
+        const names = (data.items ?? [])
+          .map((category: { name: string }) => category.name)
+          .filter((name: string) => name.length > 0);
+        if (names.length) setCategories(names);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Uploads the chosen files one by one and hands each returned URL to onDone.
+  const handleFiles = async (
+    event: ChangeEvent<HTMLInputElement>,
+    onDone: (url: string) => void,
+  ) => {
+    const input = event.target;
+    const files = Array.from(input.files ?? []);
+    input.value = ""; // lets the same file be picked again
+    if (files.length === 0) return;
+
+    setError("");
+    setUploading((count) => count + 1);
+    try {
+      for (const file of files) {
+        onDone(await uploadFile(file));
+      }
+    } catch (uploadError) {
+      setError(
+        uploadError instanceof Error ? uploadError.message : "Upload failed",
+      );
+    } finally {
+      setUploading((count) => count - 1);
+    }
   };
 
-  const updateMediaRow = (index: number, patch: Partial<ProductMediaItem>) => {
-    setMedia((current) =>
-      current.map((item, idx) =>
-        idx === index ? { ...item, ...patch } : item,
-      ),
-    );
+  const addMedia = (type: "image" | "video") => (url: string) => {
+    setMedia((current) => [...current, { type, url }]);
   };
 
-  const removeMediaRow = (index: number) => {
+  const removeMedia = (index: number) => {
     setMedia((current) => current.filter((_, idx) => idx !== index));
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
+    if (!imageUrl) {
+      setError("Choose a primary image");
+      return;
+    }
     setSubmitting(true);
     const form = new FormData(event.currentTarget);
-    const cleanedMedia = media
-      .map((item) => ({ type: item.type, url: item.url.trim() }))
-      .filter((item) => item.url.length > 0);
 
     const payload = {
       name: form.get("name"),
@@ -52,8 +102,8 @@ export default function ProductForm({ product, close, save }: Props) {
         ? Number(form.get("comparePrice"))
         : null,
       stock: Number(form.get("stock")),
-      imageUrl: form.get("imageUrl"),
-      media: cleanedMedia,
+      imageUrl,
+      media: media.map((item) => ({ type: item.type, url: item.url })),
       badge: form.get("badge") || null,
       featured,
     };
@@ -109,12 +159,15 @@ export default function ProductForm({ product, close, save }: Props) {
                 name="category"
                 defaultValue={product?.category ?? "Furniture"}
               >
-                <option>Furniture</option>
-                <option>Lighting</option>
-                <option>Decor</option>
-                <option>Textiles</option>
-                <option>Dining</option>
-                <option>Workspace</option>
+                {categories.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+                {product?.category &&
+                  !categories.includes(product.category) && (
+                    <option value={product.category}>{product.category}</option>
+                  )}
               </select>
             </label>
             <label>
@@ -157,12 +210,15 @@ export default function ProductForm({ product, close, save }: Props) {
               />
             </label>
             <label className="wide">
-              Primary Image URL
+              Primary Image
               <input
-                name="imageUrl"
-                defaultValue={product?.imageUrl ?? ""}
-                required
+                type="file"
+                accept={IMAGE_TYPES}
+                onChange={(e) => handleFiles(e, setImageUrl)}
               />
+              {imageUrl && (
+                <img className="media-preview" src={imageUrl} alt="Primary" />
+              )}
             </label>
             <label>
               Badge
@@ -172,44 +228,43 @@ export default function ProductForm({ product, close, save }: Props) {
               <div className="media-editor-head">
                 <span>Gallery Images &amp; Videos</span>
                 <div>
-                  <button type="button" onClick={() => addMediaRow("image")}>
-                    <Plus size={14} /> Add image
-                  </button>
-                  <button type="button" onClick={() => addMediaRow("video")}>
-                    <Plus size={14} /> Add video
-                  </button>
+                  <label className="file-button">
+                    <ImagePlus size={14} /> Add images
+                    <input
+                      type="file"
+                      accept={IMAGE_TYPES}
+                      multiple
+                      onChange={(e) => handleFiles(e, addMedia("image"))}
+                    />
+                  </label>
+                  <label className="file-button">
+                    <Video size={14} /> Add videos
+                    <input
+                      type="file"
+                      accept={VIDEO_TYPES}
+                      multiple
+                      onChange={(e) => handleFiles(e, addMedia("video"))}
+                    />
+                  </label>
                 </div>
               </div>
               {media.map((item, index) => (
-                <div className="media-editor-row" key={index}>
-                  <select
-                    value={item.type}
-                    onChange={(e) =>
-                      updateMediaRow(index, {
-                        type: e.target.value as "image" | "video",
-                      })
-                    }
-                  >
-                    <option value="image">Image</option>
-                    <option value="video">Video</option>
-                  </select>
-                  <input
-                    type="url"
-                    value={item.url}
-                    placeholder={
-                      item.type === "video"
-                        ? "https://... (.mp4 or YouTube URL)"
-                        : "https://... (image URL)"
-                    }
-                    onChange={(e) =>
-                      updateMediaRow(index, { url: e.target.value })
-                    }
-                    required
-                  />
+                <div className="media-editor-row" key={`${item.url}-${index}`}>
+                  {item.type === "image" ? (
+                    <img className="media-preview" src={item.url} alt="" />
+                  ) : (
+                    <video
+                      className="media-preview"
+                      src={item.url}
+                      preload="metadata"
+                      muted
+                    />
+                  )}
+                  <span>{item.type === "image" ? "Image" : "Video"}</span>
                   <button
                     type="button"
                     aria-label="Remove media"
-                    onClick={() => removeMediaRow(index)}
+                    onClick={() => removeMedia(index)}
                   >
                     <Trash2 size={15} />
                   </button>
@@ -238,8 +293,12 @@ export default function ProductForm({ product, close, save }: Props) {
             <button type="button" onClick={close}>
               Cancel
             </button>
-            <button type="submit" disabled={submitting}>
-              {submitting ? "Saving..." : "Save product"}
+            <button type="submit" disabled={submitting || uploading > 0}>
+              {uploading > 0
+                ? "Uploading..."
+                : submitting
+                  ? "Saving..."
+                  : "Save product"}
             </button>
           </footer>
         </form>

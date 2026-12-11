@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "node:fs";
 import path from "node:path";
 import cors from "cors";
 import helmet from "helmet";
@@ -11,6 +12,8 @@ import adminRoutes from "./routes/admin.routes.js";
 import orderRoutes from "./routes/order.routes.js";
 import addressRoutes from "./routes/address.routes.js";
 import reviewRoutes from "./routes/review.routes.js";
+import { categoryRoutes } from "./routes/category.route.js";
+import { categoryController } from "./controllers/category.controller.js";
 
 dotenv.config();
 
@@ -55,10 +58,26 @@ app.use(
 
 app.use(express.json());
 app.use(cookieParser());
+const uploadsDirectory = path.resolve("uploads");
 app.use(
   "/uploads",
-  express.static(path.resolve("uploads"), { maxAge: "7d", immutable: false }),
+  express.static(uploadsDirectory, { maxAge: "7d", immutable: false }),
 );
+app.use("/uploads", (req, res, next) => {
+  const filename = path.basename(req.path);
+  if (!filename) return next();
+
+  const candidateDirectories = [
+    path.join(uploadsDirectory, "images", filename),
+    path.join(uploadsDirectory, "videos", filename),
+  ];
+  const existingFile = candidateDirectories.find((candidate) =>
+    fs.existsSync(candidate),
+  );
+
+  if (!existingFile) return next();
+  return res.sendFile(existingFile);
+});
 app.use("/api/v1", apiLimiter);
 app.use("/api/v1/users/login", authLimiter);
 app.use("/api/v1/users/forgot-password", passwordLimiter);
@@ -77,6 +96,7 @@ app.use("/api/v1/admin", adminRoutes);
 app.use("/api/v1/orders", orderRoutes);
 app.use("/api/v1/addresses", addressRoutes);
 app.use("/api/v1/reviews", reviewRoutes);
+app.use("/api/v1/categories", categoryRoutes(categoryController));
 
 app.use((req, res) => {
   res.status(404).json({
@@ -94,12 +114,10 @@ app.use((err, req, res, next) => {
   }
 
   if (err?.code === "LIMIT_FILE_SIZE") {
-    return res
-      .status(400)
-      .json({
-        success: false,
-        message: "Media file must be 100 MB or smaller",
-      });
+    return res.status(400).json({
+      success: false,
+      message: "Media file must be 100 MB or smaller",
+    });
   }
 
   if (err?.code === "LIMIT_UNEXPECTED_FILE") {

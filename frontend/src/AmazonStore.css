@@ -174,7 +174,7 @@ button {
   max-height: 38vw;
   min-height: 260px;
   display: grid;
-  grid-template-columns: 42% 58%;
+  grid-template-columns: 1fr;
   position: relative;
   margin: 0 16px;
   background: #efe3cf;
@@ -1713,6 +1713,39 @@ button {
   color: #9ba5ae;
 }
 
+.empty-state,
+.catalog-error {
+  grid-column: 1 / -1;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px;
+  border: 1px solid #dde0e0;
+  border-radius: 8px;
+  background: #fff;
+  color: #565959;
+  text-align: center;
+}
+
+.catalog-error strong {
+  color: #111;
+  font-size: 18px;
+}
+
+.catalog-error button {
+  margin-top: 8px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #febd69;
+  color: #111;
+  font-weight: 700;
+}
+
 .catalog-pagination {
   margin-top: 24px;
   display: flex;
@@ -1761,6 +1794,12 @@ button {
   overflow: hidden;
   display: grid;
   place-items: center;
+}
+
+.gallery-no-media {
+  color: #6b6b6b;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .product-gallery-stage img,

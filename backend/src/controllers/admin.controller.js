@@ -1,6 +1,31 @@
 import { z } from "zod";
 import { adminService } from "../services/admin.service.js";
 
+const mediaUrlSchema = z
+  .string()
+  .trim()
+  .min(1, "Valid media URL is required")
+  .max(500)
+  .refine((value) => {
+    if (value.startsWith("/uploads/")) return true;
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "Valid media URL is required")
+  .transform((value) => {
+    if (value.startsWith("/uploads/")) return value;
+    try {
+      const parsed = new URL(value);
+      if (parsed.pathname.startsWith("/uploads/")) return parsed.pathname;
+    } catch {
+      return value;
+    }
+    return value;
+  });
+
 const productSchema = z.object({
   name: z.string().trim().min(2, "Product name is required").max(160),
   slug: z
@@ -27,12 +52,12 @@ const productSchema = z.object({
     .optional()
     .transform((val) => (val === "" || val == null ? null : Number(val))),
   stock: z.coerce.number().int().min(0, "Stock cannot be negative").default(0),
-  imageUrl: z.string().trim().url("Valid image URL is required").max(500),
+  imageUrl: mediaUrlSchema,
   media: z
     .array(
       z.object({
         type: z.enum(["image", "video"]),
-        url: z.string().trim().url("Valid media URL is required").max(500),
+        url: mediaUrlSchema,
       }),
     )
     .optional()
@@ -107,12 +132,10 @@ export const createProduct = async (req, res) => {
     return res.status(201).json({ success: true, product });
   } catch (error) {
     if (error.code === "P2002") {
-      return res
-        .status(409)
-        .json({
-          success: false,
-          message: "A product with that slug already exists",
-        });
+      return res.status(409).json({
+        success: false,
+        message: "A product with that slug already exists",
+      });
     }
     return res
       .status(400)
@@ -145,12 +168,10 @@ export const updateProduct = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Product not found" });
     if (error.code === "P2002")
-      return res
-        .status(409)
-        .json({
-          success: false,
-          message: "A product with that slug already exists",
-        });
+      return res.status(409).json({
+        success: false,
+        message: "A product with that slug already exists",
+      });
     return res
       .status(400)
       .json({ success: false, message: "Unable to update product" });
@@ -174,12 +195,10 @@ export const deleteProduct = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Product not found" });
     if (error.code === "P2003")
-      return res
-        .status(409)
-        .json({
-          success: false,
-          message: "Cannot delete a product that has existing orders",
-        });
+      return res.status(409).json({
+        success: false,
+        message: "Cannot delete a product that has existing orders",
+      });
     return res
       .status(500)
       .json({ success: false, message: "Unable to delete product" });
@@ -219,13 +238,11 @@ export const updateOrderStatus = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Order not found" });
     if (result === "reopened")
-      return res
-        .status(409)
-        .json({
-          success: false,
-          message:
-            "Cancelled orders cannot be reopened because stock was already restored",
-        });
+      return res.status(409).json({
+        success: false,
+        message:
+          "Cancelled orders cannot be reopened because stock was already restored",
+      });
     return res.json({ success: true, order: result });
   } catch (error) {
     if (error.statusCode)
@@ -271,12 +288,10 @@ export const updateUser = async (req, res) => {
     id === req.user.id &&
     (parsed.data.role === "customer" || parsed.data.status === "suspended")
   ) {
-    return res
-      .status(400)
-      .json({
-        success: false,
-        message: "You cannot demote or suspend your own admin account",
-      });
+    return res.status(400).json({
+      success: false,
+      message: "You cannot demote or suspend your own admin account",
+    });
   }
 
   try {

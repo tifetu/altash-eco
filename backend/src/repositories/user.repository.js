@@ -1,21 +1,11 @@
-import { prisma } from "../config/prisma.js";
+import { Op } from "sequelize";
+import { User } from "../config/database.js";
 
 export const userRepository = {
   // Find user by ID
   async findById(userId) {
-    const user = await prisma.user.findUnique({
-      where: { id: Number(userId) },
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        email: true,
-        phone: true,
-        role: true,
-        status: true,
-        emailVerified: true,
-        createdAt: true,
-      },
+    const user = await User.findByPk(Number(userId), {
+      attributes: ["id", "firstName", "lastName", "email", "phone", "role", "status", "emailVerified", "createdAt"],
     });
 
     if (!user) return null;
@@ -35,7 +25,7 @@ export const userRepository = {
 
   // Find user by email
   async findByEmail(email) {
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await User.findOne({ where: { email } });
 
     if (!user) return null;
 
@@ -70,15 +60,13 @@ export const userRepository = {
       role = "customer",
     } = userData;
 
-    const user = await prisma.user.create({
-      data: {
-        firstName: first_name,
-        lastName: last_name,
-        email,
-        phone,
-        password,
-        role,
-      },
+    const user = await User.create({
+      firstName: first_name,
+      lastName: last_name,
+      email,
+      phone,
+      password,
+      role,
     });
 
     return this.findById(user.id);
@@ -88,55 +76,46 @@ export const userRepository = {
   async update(userId, userData) {
     const { first_name, last_name, phone } = userData;
 
-    await prisma.user.update({
+    await User.update({
+      firstName: first_name,
+      lastName: last_name,
+      phone,
+    }, {
       where: { id: Number(userId) },
-      data: {
-        firstName: first_name,
-        lastName: last_name,
-        phone,
-      },
     });
 
     return this.findById(userId);
   },
 
   updateFields(userId, data) {
-    return prisma.user.update({
-      where: { id: Number(userId) },
-      data,
-    });
+    return User.update(data, { where: { id: Number(userId) } }).then(async () => this.findById(userId));
   },
 
   findRawByEmail(email) {
-    return prisma.user.findUnique({ where: { email } });
+    return User.findOne({ where: { email } }).then((row) => row?.get({ plain: true }) ?? null);
   },
 
   findByValidVerificationToken(tokenHash) {
-    return prisma.user.findFirst({
+    return User.findOne({
       where: {
         verificationTokenHash: tokenHash,
-        verificationExpires: { gt: new Date() },
+        verificationExpires: { [Op.gt]: new Date() },
       },
-    });
+    }).then((row) => row?.get({ plain: true }) ?? null);
   },
 
   findByValidResetToken(tokenHash) {
-    return prisma.user.findFirst({
+    return User.findOne({
       where: {
         resetTokenHash: tokenHash,
-        resetExpires: { gt: new Date() },
+        resetExpires: { [Op.gt]: new Date() },
       },
-    });
+    }).then((row) => row?.get({ plain: true }) ?? null);
   },
 
   // Delete user
   async delete(userId) {
-    try {
-      await prisma.user.delete({ where: { id: Number(userId) } });
-      return true;
-    } catch (error) {
-      if (error.code === "P2025") return false;
-      throw error;
-    }
+    const count = await User.destroy({ where: { id: Number(userId) } });
+    return count > 0;
   },
 };

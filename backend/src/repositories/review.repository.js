@@ -1,35 +1,33 @@
-import { prisma } from "../config/prisma.js";
+import { Review, Product, User } from "../config/database.js";
 
 export const reviewRepository = {
   findByProduct(productId) {
-    return prisma.review.findMany({
+    return Review.findAll({
       where: { productId },
-      include: { user: { select: { firstName: true, lastName: true } } },
-      orderBy: { updatedAt: "desc" },
-    });
+      include: [{ model: User, as: "user", attributes: ["firstName", "lastName"] }],
+      order: [["updatedAt", "DESC"]],
+    }).then((rows) => rows.map((row) => row.get({ plain: true })));
   },
 
   findProduct(productId) {
-    return prisma.product.findUnique({
-      where: { id: productId },
-      select: { id: true },
-    });
+    return Product.findByPk(productId, { attributes: ["id"] }).then((row) => row?.get({ plain: true }) ?? null);
   },
 
-  upsert(productId, userId, data) {
-    return prisma.review.upsert({
-      where: { productId_userId: { productId, userId } },
-      update: data,
-      create: { productId, userId, ...data },
-      include: { user: { select: { firstName: true, lastName: true } } },
+  async upsert(productId, userId, data) {
+    const [review] = await Review.findOrCreate({
+      where: { productId, userId },
+      defaults: { productId, userId, ...data },
     });
+    await Review.update(data, { where: { productId, userId } });
+    await review.reload({ include: [{ model: User, as: "user", attributes: ["firstName", "lastName"] }] });
+    return review.get({ plain: true });
   },
 
   findById(reviewId) {
-    return prisma.review.findUnique({ where: { id: reviewId } });
+    return Review.findByPk(reviewId).then((row) => row?.get({ plain: true }) ?? null);
   },
 
   delete(reviewId) {
-    return prisma.review.delete({ where: { id: reviewId } });
+    return Review.destroy({ where: { id: reviewId } }).then((count) => count > 0);
   },
 };

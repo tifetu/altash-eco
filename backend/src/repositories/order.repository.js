@@ -1,80 +1,93 @@
-import { prisma } from "../config/prisma.js";
+import { Op } from "sequelize";
+import { sequelize, Order, OrderItem, Product } from "../config/database.js";
 
 export const orderRepository = {
   findByUser(userId) {
-    return prisma.order.findMany({
+    return Order.findAll({
       where: { userId },
-      include: { items: true },
-      orderBy: { createdAt: "desc" },
-    });
+      include: [{ model: OrderItem, as: "items" }],
+      order: [["createdAt", "DESC"]],
+    }).then((rows) => rows.map((row) => row.get({ plain: true })));
   },
 
   findByUserAndId(userId, id) {
-    return prisma.order.findFirst({
+    return Order.findOne({
       where: { id, userId },
-      include: { items: true },
-    });
+      include: [{ model: OrderItem, as: "items" }],
+    }).then((row) => row?.get({ plain: true }) ?? null);
   },
 
   createWithItems(orderData) {
-    return prisma.order.create({
-      data: orderData,
-      include: { items: true },
-    });
+    return Order.create(orderData, { include: [{ model: OrderItem, as: "items" }] }).then((row) => row.get({ plain: true }));
   },
 
   createInTransaction(tx, orderData) {
-    return tx.order.create({
-      data: orderData,
-      include: { items: true },
-    });
+    const { items, ...orderFields } = orderData;
+    return (async () => {
+      const order = await Order.create(orderFields, { transaction: tx });
+      if (items?.create?.length) {
+        await OrderItem.bulkCreate(
+          items.create.map((item) => ({ ...item, orderId: order.id })),
+          { transaction: tx },
+        );
+      }
+      const plain = await Order.findByPk(order.id, {
+        include: [{ model: OrderItem, as: "items" }],
+        transaction: tx,
+      });
+      return plain.get({ plain: true });
+    })();
   },
 
   withTransaction(callback) {
-    return prisma.$transaction(callback);
+    return sequelize.transaction(callback);
   },
 
   findProductsInTransaction(tx, productIds) {
-    return tx.product.findMany({
-      where: { id: { in: productIds } },
-    });
+    return Product.findAll({
+      where: { id: { [Op.in]: productIds } },
+      transaction: tx,
+    }).then((rows) => rows.map((row) => row.get({ plain: true })));
   },
 
   decrementStockInTransaction(tx, productId, quantity) {
-    return tx.product.updateMany({
-      where: { id: productId, stock: { gte: quantity } },
-      data: { stock: { decrement: quantity } },
-    });
+    return Product.update(
+      { stock: sequelize.literal(`stock - ${Number(quantity)}`) },
+      { where: { id: productId, stock: { [Op.gte]: quantity } }, transaction: tx },
+    ).then(([count]) => ({ count }));
   },
 
   cancelWithStockRestore(orderId, userId) {
-    return prisma.$transaction(async (tx) => {
-      const existing = await tx.order.findFirst({
+    return sequelize.transaction(async (transaction) => {
+      const existing = await Order.findOne({
         where: { id: orderId, userId },
-        include: { items: true },
+        include: [{ model: OrderItem, as: "items" }],
+        transaction,
       });
-
       if (!existing) return { status: "not-found" };
-      if (existing.status === "cancelled")
-        return { status: "already-cancelled", order: existing };
-      if (["shipped", "delivered"].includes(existing.status)) {
-        return { status: "not-cancellable", currentStatus: existing.status };
+      const existingPlain = existing.get({ plain: true });
+
+      if (existingPlain.status === "cancelled")
+        return { status: "already-cancelled", order: existingPlain };
+      if (["shipped", "delivered"].includes(existingPlain.status)) {
+        return { status: "not-cancellable", currentStatus: existingPlain.status };
       }
 
-      for (const item of existing.items) {
-        await tx.product.update({
+      for (const item of existingPlain.items ?? []) {
+        await Product.increment("stock", {
+          by: item.quantity,
           where: { id: item.productId },
-          data: { stock: { increment: item.quantity } },
+          transaction,
         });
       }
 
-      const order = await tx.order.update({
-        where: { id: orderId },
-        data: { status: "cancelled" },
-        include: { items: true },
+      await Order.update({ status: "cancelled" }, { where: { id: orderId, userId }, transaction });
+      const order = await Order.findByPk(orderId, {
+        include: [{ model: OrderItem, as: "items" }],
+        transaction,
       });
 
-      return { status: "cancelled", order };
+      return { status: "cancelled", order: order.get({ plain: true }) };
     });
   },
 };

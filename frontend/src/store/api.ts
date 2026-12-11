@@ -11,6 +11,17 @@ import type {
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 export const api = {
+  async categories(): Promise<
+    Array<{ id: number; name: string; slug: string }>
+  > {
+    const response = await fetch(
+      `${API_URL}/api/v1/categories?limit=100&isActive=true`,
+    );
+    const data = await response.json();
+    if (!response.ok)
+      throw new Error(data.message || "Unable to load categories");
+    return data.items ?? [];
+  },
   async products(category = "All", search = ""): Promise<Product[]> {
     const params = new URLSearchParams();
     if (category !== "All") params.set("category", category);
@@ -58,8 +69,7 @@ export const api = {
     );
     if (response.status === 404) return null;
     const data = await response.json();
-    if (!response.ok)
-      throw new Error(data.message || "Unable to load product");
+    if (!response.ok) throw new Error(data.message || "Unable to load product");
     return data.product ?? null;
   },
 
@@ -272,9 +282,7 @@ export const api = {
 };
 
 export const reviewsApi = {
-  async list(
-    productId: number,
-  ): Promise<{
+  async list(productId: number): Promise<{
     averageRating: number;
     reviewCount: number;
     reviews: Review[];

@@ -1,15 +1,15 @@
-import { prisma } from "./config/prisma.js";
+import { sequelize } from "./config/database.js";
 
 async function testDatabase() {
   try {
-    await prisma.$connect();
-    await prisma.$queryRaw`SELECT 1`;
+    await sequelize.authenticate();
+    await sequelize.query("SELECT 1");
     console.log("MySQL connected successfully!");
   } catch (error) {
     console.error("Database connection failed:", error);
     process.exitCode = 1;
   } finally {
-    await prisma.$disconnect();
+    await sequelize.close();
   }
 }
 

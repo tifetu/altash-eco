@@ -4,6 +4,7 @@ import {
   productMediaUpload,
   uploadProductMedia,
 } from "../controllers/media.controller.js";
+import { categoryController } from "../controllers/category.controller.js";
 import {
   createProduct,
   deleteProduct,
@@ -27,6 +28,11 @@ router.patch("/products/:id", updateProduct);
 router.delete("/products/:id", deleteProduct);
 router.get("/orders", getOrders);
 router.patch("/orders/:id", updateOrderStatus);
+router.get("/categories", categoryController.list);
+router.get("/categories/:id", categoryController.getById);
+router.post("/categories", categoryController.create);
+router.patch("/categories/:id", categoryController.update);
+router.delete("/categories/:id", categoryController.remove);
 router.get("/users", getUsers);
 router.patch("/users/:id", updateUser);
 

@@ -6,7 +6,7 @@ import { reviewsApi } from "../api";
 import type { Product, ProductMediaItem, Review, User } from "../types";
 import { useDialogA11y } from "../useDialogA11y";
 
-const toYouTubeEmbedUrl = (rawUrl: string): string | null => {
+const toVideoEmbedUrl = (rawUrl: string): string | null => {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.hostname.includes("youtu.be")) {
@@ -17,6 +17,10 @@ const toYouTubeEmbedUrl = (rawUrl: string): string | null => {
       const id = parsed.searchParams.get("v");
       if (id) return `https://www.youtube.com/embed/${id}`;
       if (parsed.pathname.startsWith("/embed/")) return rawUrl;
+    }
+    if (parsed.hostname.includes("vimeo.com")) {
+      const id = parsed.pathname.replace(/^\/+/, "").split("/")[0];
+      return /^\d+$/.test(id) ? `https://player.vimeo.com/video/${id}` : null;
     }
     return null;
   } catch {
@@ -54,14 +58,37 @@ export default function ProductDetailModal({
 
   const gallery = useMemo<ProductMediaItem[]>(() => {
     if (!product) return [];
-    const base: ProductMediaItem[] = [{ type: "image", url: product.imageUrl }];
+
+    const normalizeUrl = (url: string) => {
+      if (!url) return "";
+      if (url.startsWith("/uploads/")) {
+        return `${import.meta.env.VITE_API_URL?.replace(/\/api\/v1\/?$/, "") || "http://localhost:5000"}${url}`;
+      }
+      return url;
+    };
+
+    const base: ProductMediaItem[] = [
+      { type: "image", url: normalizeUrl(product.imageUrl) },
+    ];
+
     for (const item of product.media ?? []) {
-      if (item.url && item.url !== product.imageUrl) {
-        base.push(item);
+      const url = normalizeUrl(item.url);
+      const type =
+        String(item.type).toLowerCase() === "video" ? "video" : "image";
+      if (
+        url &&
+        url !== base[0].url &&
+        !base.some((entry) => entry.url === url)
+      ) {
+        base.push({ type, url });
       }
     }
     return base;
   }, [product]);
+
+  useEffect(() => {
+    setActiveMediaIndex(0);
+  }, [product?.id]);
 
   const loadReviews = useCallback(async (productId: number) => {
     try {
@@ -144,12 +171,11 @@ export default function ProductDetailModal({
         <div className="product-detail-grid">
           <div className="product-gallery">
             {(() => {
-              const activeItem =
-                gallery[activeMediaIndex] ??
+              const activeItem = gallery[activeMediaIndex] ??
                 gallery[0] ?? { type: "image" as const, url: product.imageUrl };
               const embedUrl =
                 activeItem.type === "video"
-                  ? toYouTubeEmbedUrl(activeItem.url)
+                  ? toVideoEmbedUrl(activeItem.url)
                   : null;
 
               return (
